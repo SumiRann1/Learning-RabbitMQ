@@ -33,6 +33,7 @@ app = FastAPI(lifespan=lifespan)
 class ReportRequest(BaseModel):
     name: str
     marks: list[int] = Field(min_length=1)
+    fail_until: int = Field(default=0, ge=0, le=3)
 
 
 @app.get("/health")
@@ -43,7 +44,12 @@ async def health():
 @app.post("/reports", status_code=202)
 async def generate_report(data: ReportRequest):
 
-    job = {"id": str(uuid4()), "name": data.name, "marks": data.marks}
+    job = {
+        "id": str(uuid4()),
+        "name": data.name,
+        "marks": data.marks,
+        "fail_until": data.fail_until,
+    }
 
     await save_job(job)
 

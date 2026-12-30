@@ -12,6 +12,29 @@ from app.notification_worker import notify_user
 AMQP_URL = os.getenv("AMQP_URL", "amqp://learning_rabbitmq:learning@localhost:5672/")
 
 
+class TemporaryFailure(Exception):
+    pass
+
+
+MAX_ATTEMPTS = 3
+
+
+async def generate_report(job, attempt):
+    await asyncio.sleep(2)
+    if attempt <= job.get("fail_until", 0):
+        raise TemporaryFailure("Simulated report generation failure")
+
+    average = sum(job["marks"]) / len(job["marks"])
+
+    report = f"Student: {job['name']}\nMarks: {job['marks']}\nAverage: {average:.2f}\n"
+
+    Path("reports").mkdir(exist_ok=True)
+    job_id = UUID(job["id"])
+    path = Path("reports") / f"{job_id}.txt"
+    path.write_text(report, encoding="utf-8")
+    return path
+
+
 async def main():
     connection = await aio_pika.connect_robust(AMQP_URL)
 
@@ -24,27 +47,29 @@ async def main():
         async with queue.iterator() as messages:
             async for message in messages:
                 job = json.loads(message.body)
-                await update_status(job["id"], "processing")
-                print("Processing:", job)
-                await asyncio.sleep(5)
-                average = sum(job["marks"]) / len(job["marks"])
-
-                report = (
-                    f"Student: {job['name']}\n"
-                    f"Marks: {job['marks']}\n"
-                    f"Average: {average:.2f}\n"
-                )
-
-                Path("reports").mkdir(exist_ok=True)
                 job_id = UUID(job["id"])
-                path = Path("reports") / f"{job_id}.txt"
-                path.write_text(report, encoding="utf-8")
+                for attempt in range(1, MAX_ATTEMPTS + 1):
+                    await update_status(job_id, "processing", attempt)
+                    try:
+                        path = await generate_report(job, attempt)
+                    except TemporaryFailure as error:
+                        print(f"Attempt {attempt} failed: {error}")
+                        if attempt == MAX_ATTEMPTS:
+                            await update_status(job_id, "failed", attempt, str(error))
+                            await message.ack()
+                            break
+                        await update_status(job_id, "processing", attempt, str(error))
 
-                await update_status(job_id, "completed")
+                        delay = 2**attempt
+                        print(f"Retrying after {delay} seconds")
+                        await asyncio.sleep(delay)
+                    else:
+                        await update_status(job_id, "completed", attempt)
+                        await message.ack()
+                        await notify_user(job_id, str(path.resolve()))
+                        print("Report generated:", path)
+                        break
 
-                await notify_user(job_id)
-                await message.ack()
-                print("Report generated:", path)
 
-
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

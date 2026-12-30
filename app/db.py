@@ -38,15 +38,13 @@ async def get_job(job_id):
         return await cursor.fetchone()
 
 
-async def update_status(job_id, status):
-
+async def update_status(job_id, status, attempts, last_error=None):
     async with await psycopg.AsyncConnection.connect(DATABASE_URL) as conn:
         await conn.execute(
             """
             UPDATE jobs
-            SET status = %s,
-                updated_at = NOW()
+            SET status = %s, attempts = %s, last_error = %s, updated_at = NOW()
             WHERE id = %s
         """,
-            (status, job_id),
+            (status, attempts, last_error, job_id),
         )

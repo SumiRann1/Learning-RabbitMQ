@@ -20,9 +20,16 @@ def test_report_request_validates_non_empty_marks():
     req = ReportRequest(name="Alice", marks=[80, 90, 100])
     assert req.name == "Alice"
     assert req.marks == [80, 90, 100]
+    assert req.fail_until == 0
 
     with pytest.raises(ValidationError):
         ReportRequest(name="Alice", marks=[])
+
+
+@pytest.mark.parametrize("fail_until", [-1, 4])
+def test_report_request_rejects_out_of_range_fail_until(fail_until):
+    with pytest.raises(ValidationError):
+        ReportRequest(name="Alice", marks=[90], fail_until=fail_until)
 
 
 def test_generate_report_saves_and_publishes():
@@ -32,7 +39,9 @@ def test_generate_report_saves_and_publishes():
     )
 
     with patch("app.main.save_job", new_callable=AsyncMock) as save_job_mock:
-        result = asyncio.run(generate_report(ReportRequest(name="Bob", marks=[70, 85])))
+        result = asyncio.run(
+            generate_report(ReportRequest(name="Bob", marks=[70, 85], fail_until=2))
+        )
 
     assert result["status"] == "queued"
     job_id = result["job_id"]
@@ -40,7 +49,12 @@ def test_generate_report_saves_and_publishes():
 
     save_job_mock.assert_awaited_once()
     saved_job = save_job_mock.await_args.args[0]
-    assert saved_job == {"id": job_id, "name": "Bob", "marks": [70, 85]}
+    assert saved_job == {
+        "id": job_id,
+        "name": "Bob",
+        "marks": [70, 85],
+        "fail_until": 2,
+    }
 
     publish_mock.assert_awaited_once()
     published_msg = publish_mock.await_args.args[0]

@@ -1,0 +1,16 @@
+.git/
+.gitignore
+.dockerignore
+.env
+.env.*
+.venv/
+.ruff_cache/
+.pytest_cache/
+**/__pycache__/
+**/*.py[cod]
+reports/
+sql/
+Dockerfile
+compose.yaml
+README.md
+dev-requirements.txt

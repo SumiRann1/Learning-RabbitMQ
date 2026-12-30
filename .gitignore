@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.ruff_cache/
+.pytest_cache/
+/reports/
+__pycache__/
+*.py[cod]
+.venv/

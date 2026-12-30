@@ -7,6 +7,7 @@ import aio_pika
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from app.broker import QUEUE_NAME, setup_queue
 from app.db import get_job, save_job
 
 AMQP_URL = os.getenv("AMQP_URL", "amqp://learning_rabbitmq:learning@localhost:5672/")
@@ -21,7 +22,7 @@ async def lifespan(app: FastAPI):
             publisher_confirms=True, on_return_raises=True
         )
 
-        await channel.declare_queue("reports.v2", durable=True)
+        await setup_queue(channel)
 
         app.state.channel = channel
         yield
@@ -54,11 +55,13 @@ async def generate_report(data: ReportRequest):
     await save_job(job)
 
     message = aio_pika.Message(
-        body=json.dumps(job).encode(), delivery_mode=aio_pika.DeliveryMode.PERSISTENT
+        body=json.dumps(job).encode(),
+        message_id=job["id"],
+        delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
     )
 
     await app.state.channel.default_exchange.publish(
-        message, routing_key="reports.v2", mandatory=True, timeout=5
+        message, routing_key=QUEUE_NAME, mandatory=True, timeout=5
     )
 
     return {"job_id": job["id"], "status": "queued"}

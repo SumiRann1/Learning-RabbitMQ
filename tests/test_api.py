@@ -8,6 +8,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.broker import QUEUE_NAME
 from app.main import ReportRequest, app, generate_report, health, report_status
 
 
@@ -59,7 +60,8 @@ def test_generate_report_saves_and_publishes():
     publish_mock.assert_awaited_once()
     published_msg = publish_mock.await_args.args[0]
     assert json.loads(published_msg.body) == saved_job
-    assert publish_mock.await_args.kwargs["routing_key"] == "reports.v2"
+    assert published_msg.message_id == job_id
+    assert publish_mock.await_args.kwargs["routing_key"] == QUEUE_NAME
     assert publish_mock.await_args.kwargs["mandatory"] is True
 
 

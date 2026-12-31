@@ -55,6 +55,17 @@ services:
       - .env
     volumes:
       - ./reports:/app/reports
+    
+  dispatcher:
+    build: .
+    command: ["python", "-m", "app.dispatcher"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    env_file:
+      - .env
 
 volumes:
   postgres_data:

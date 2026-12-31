@@ -36,6 +36,52 @@ async def generate_report(job, attempt):
     return path
 
 
+async def process_message(message):
+    try:
+        job = json.loads(message.body)
+        job_id = UUID(str(job["id"]))
+    except (ValueError, KeyError, TypeError):
+        await message.reject(requeue=False)
+        return
+
+    existing_job = await get_job(job_id)
+    if existing_job is None:
+        await message.reject(requeue=False)
+        return
+    if existing_job["status"] == "completed":
+        print("Duplicate completed job:", job_id)
+        await message.ack()
+        return
+    if existing_job["status"] == "failed":
+        await message.reject(requeue=False)
+        return
+
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        await update_status(job_id, "processing", attempt)
+        try:
+            path = await generate_report(job, attempt)
+        except TemporaryFailure as error:
+            if attempt == MAX_ATTEMPTS:
+                await update_status(job_id, "failed", attempt, str(error))
+                await message.reject(requeue=False)
+                print("Job dead-lettered:", job_id)
+                return
+
+            await update_status(job_id, "processing", attempt, str(error))
+            delay = 2**attempt
+            print(f"Retrying after {delay} seconds")
+            await asyncio.sleep(delay)
+        else:
+            await update_status(job_id, "completed", attempt)
+            print("Report saved:", path, flush=True)
+
+            await asyncio.sleep(float(os.getenv("ACK_DELAY", "0")))
+            await message.ack()
+            await notify_user(job_id, path)
+            print("Acknowledged:", job_id)
+            return
+
+
 async def main():
     connection = await aio_pika.connect_robust(AMQP_URL)
 
@@ -47,50 +93,7 @@ async def main():
 
         async with queue.iterator() as messages:
             async for message in messages:
-                try:
-                    job = json.loads(message.body)
-                    job_id = UUID(str(job["id"]))
-                except (ValueError, KeyError, TypeError):
-                    await message.reject(requeue=False)
-                    continue
-
-                existing_job = await get_job(job_id)
-                if existing_job is None:
-                    await message.reject(requeue=False)
-                    continue
-                if existing_job["status"] == "completed":
-                    print("Duplicate completed job:", job_id)
-                    await message.ack()
-                    continue
-                if existing_job["status"] == "failed":
-                    await message.reject(requeue=False)
-                    continue
-
-                for attempt in range(1, MAX_ATTEMPTS + 1):
-                    await update_status(job_id, "processing", attempt)
-                    try:
-                        path = await generate_report(job, attempt)
-                    except TemporaryFailure as error:
-                        if attempt == MAX_ATTEMPTS:
-                            await update_status(job_id, "failed", attempt, str(error))
-                            await message.reject(requeue=False)
-                            print("Job dead-lettered:", job_id)
-                            break
-
-                        await update_status(job_id, "processing", attempt, str(error))
-                        delay = 2**attempt
-                        print(f"Retrying after {delay} seconds")
-                        await asyncio.sleep(delay)
-                    else:
-                        await update_status(job_id, "completed", attempt)
-                        print("Report saved:", path, flush=True)
-
-                        await asyncio.sleep(float(os.getenv("ACK_DELAY", "0")))
-                        await message.ack()
-                        await notify_user(job_id, path)
-                        print("Acknowledged:", job_id)
-
-                        break
+                await process_message(message)
 
 
 if __name__ == "__main__":

@@ -37,6 +37,9 @@ jobs:
     env:
       DATABASE_URL: "postgresql://learning_rabbitmq:learning@localhost:5434/reportbox"
       AMQP_URL: "amqp://guest:guest@localhost:5672/"
+      QUEUE_NAME: "reports.v4"
+      DLX_NAME: "reports.dlx"
+      DLQ_NAME: "reports.dead.q"
 
     steps:
       - uses: actions/checkout@v4

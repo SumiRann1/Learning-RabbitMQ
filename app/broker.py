@@ -1,8 +1,10 @@
+import os
+
 import aio_pika
 
-QUEUE_NAME = "reports.v4"
-DLX_NAME = "reports.dlx"
-DLQ_NAME = "reports.dead.q"
+QUEUE_NAME = os.environ["QUEUE_NAME"]
+DLX_NAME = os.environ["DLX_NAME"]
+DLQ_NAME = os.environ["DLQ_NAME"]
 
 
 async def setup_queue(channel):
